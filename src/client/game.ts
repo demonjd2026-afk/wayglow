@@ -1192,7 +1192,6 @@ function openHelp(): void {
       {opacity: [0, 1], transform: ['translateY(14px)', 'translateY(0px)']},
       {duration: 0.35, ease: EASE},
     )
-  $('help-close').focus()
 }
 
 function closeHelp(): void {
