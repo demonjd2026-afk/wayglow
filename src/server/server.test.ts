@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import {createServer} from 'node:http'
 import type {AddressInfo} from 'node:net'
 import {beforeEach, test} from 'node:test'
-import {type Context, runWithContext} from '@devvit/web/server'
+import {type Context, reddit, runWithContext} from '@devvit/web/server'
 import {Endpoint} from '../shared/api.ts'
 import {BEACON, CAMP, generate, neighbors4, TILES} from '../shared/engine.ts'
 import {resetFakeRedis, sent, strings} from '../test/fake-redis.ts'
@@ -11,12 +11,17 @@ import {deep, deepLeg, deepStart, forgetLevels} from './deep.ts'
 import {
   board,
   claimDailyPost,
+  claimLastPost,
   EXPEDITION_SIZE,
   forgetSecret,
+  glimpse,
   type HttpError,
+  lastNight,
   leg,
+  nightReport,
   peek,
   relight,
+  rememberPost,
   tonight,
   wearFlair,
 } from './game.ts'
@@ -426,7 +431,53 @@ test('the daily post can only be claimed once', async () => {
   assert.equal(await claimDailyPost(NOW), false)
 })
 
-test('http: logged-out walkers get 401, unknown routes 404, peek stays open', async () => {
+test('a guest sees the lit valley, never a bog, and takes no seat', async () => {
+  const empty = await glimpse(NOW)
+  assert.equal(empty.guest, true)
+  assert.equal(empty.walkers, 0)
+  assert.ok(empty.lit.some(([t]) => t === CAMP))
+  await tonight(ana, NOW)
+  const seen = await glimpse(NOW)
+  const v = await hidden()
+  assert.equal(seen.walkers, 1)
+  assert.ok(seen.lit.length >= empty.lit.length)
+  assert.ok(seen.lit.every(([t]) => !v.bogs[t]))
+  assert.equal(JSON.stringify(seen).includes('"bogs"'), false)
+  assert.equal((await peek(undefined, NOW)).walkersToday, 1)
+})
+
+test('last night is uncovered only after it closes', async () => {
+  assert.equal((await peek(ana, NOW)).last, null)
+  await tonight(ana, NOW)
+  await leg(ana, {leg: 1, path: safeRoute((await hidden()).bogs)}, NOW)
+  assert.equal((await peek(ana, NOW)).last, null)
+  const v = await hidden()
+  const next = NOW + 86_400_000
+  const last = await lastNight(undefined, next)
+  assert.ok(last)
+  assert.deepEqual([last.walkers, last.crossed], [1, 1])
+  assert.equal(last.bogs.length, v.bogs.filter(Boolean).length)
+  assert.ok(last.lit.every(t => !v.bogs[t]))
+  assert.equal((await peek(undefined, next)).last?.night, last.night)
+  assert.equal(await lastNight(undefined, next + 86_400_000), null)
+})
+
+test("the night report names the top walkers and last night's post is claimed once", async () => {
+  assert.equal(await nightReport(NOW + 86_400_000), null)
+  await tonight(ana, NOW)
+  await leg(ana, {leg: 1, path: safeRoute((await hidden()).bogs)}, NOW)
+  await rememberPost('t3_night', NOW)
+  const next = NOW + 86_400_000
+  const report = await nightReport(next)
+  assert.match(report ?? '', /1 walker set out, 1 reached the flame/)
+  assert.match(report ?? '', /ana \(\d+\)/)
+  assert.equal((report ?? '').includes('u/'), false)
+  assert.equal(await claimLastPost(next), 't3_night')
+  assert.equal(await claimLastPost(next), undefined)
+  assert.equal(await claimLastPost(next + 86_400_000), undefined)
+})
+
+test('http: guests may look but not walk, unknown routes 404, peek stays open', async () => {
   const server = createServer((req, rsp) => {
     void runWithContext({postId: 't3_1'} as unknown as Context, () =>
       onReq(req, rsp),
@@ -437,7 +488,10 @@ test('http: logged-out walkers get 401, unknown routes 404, peek stays open', as
   )
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   try {
-    assert.equal((await fetch(`${url}/${Endpoint.Tonight}`)).status, 401)
+    const guest = await fetch(`${url}/${Endpoint.Tonight}`)
+    assert.equal(guest.status, 200)
+    assert.equal(((await guest.json()) as {guest: boolean}).guest, true)
+    assert.equal((await fetch(`${url}/${Endpoint.Deep}`)).status, 401)
     assert.equal((await fetch(`${url}/nope`)).status, 404)
     assert.equal((await fetch(`${url}/${Endpoint.Leg}`)).status, 404)
     const peeked = await fetch(`${url}/${Endpoint.Peek}`)
@@ -448,6 +502,63 @@ test('http: logged-out walkers get 401, unknown routes 404, peek stays open', as
       body: 'x'.repeat(5000),
     })
     assert.equal(big.status, 401)
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()))
+  }
+})
+
+test('the nightly job posts once, pins the rules and closes last night with its results', async t => {
+  const posts: string[] = []
+  const comments: {on: string; text: string; pinned: boolean}[] = []
+  const r = reddit as unknown as Record<string, unknown>
+  r.submitCustomPost = async () => {
+    posts.push(`t3_${posts.length + 1}`)
+    return {id: posts.at(-1), url: ''}
+  }
+  r.submitComment = async ({id, text}: {id: string; text: string}) => {
+    const c = {on: id, text, pinned: false}
+    comments.push(c)
+    return {
+      distinguish: async (sticky: boolean) => {
+        c.pinned = sticky
+      },
+    }
+  }
+  let now = NOW
+  t.mock.method(Date, 'now', () => now)
+  const server = createServer((req, rsp) => {
+    void runWithContext({} as unknown as Context, () => onReq(req, rsp))
+  })
+  await new Promise<void>(resolve =>
+    server.listen(0, '127.0.0.1', () => resolve()),
+  )
+  const cron = `http://127.0.0.1:${(server.address() as AddressInfo).port}/${Endpoint.OnDailyPost}`
+  try {
+    await fetch(cron, {method: 'POST'})
+    await fetch(cron, {method: 'POST'})
+    assert.deepEqual(posts, ['t3_1'])
+    assert.equal(comments.length, 1)
+    assert.deepEqual([comments[0]?.on, comments[0]?.pinned], ['t3_1', true])
+    assert.equal(comments[0]?.text.includes('Last night'), false)
+
+    await tonight(ana, NOW)
+    await leg(ana, {leg: 1, path: safeRoute((await hidden()).bogs)}, NOW)
+    now = NOW + 86_400_000
+    await fetch(cron, {method: 'POST'})
+    assert.deepEqual(posts, ['t3_1', 't3_2'])
+    assert.equal(comments.length, 3)
+    assert.match(comments[1]?.text ?? '', /How to walk[\s\S]*Last night/)
+    assert.equal(comments[1]?.on, 't3_2')
+    assert.deepEqual([comments[2]?.on, comments[2]?.pinned], ['t3_1', true])
+    assert.match(comments[2]?.text ?? '', /is over[\s\S]*is open now/)
+
+    // A comment that fails must not cost the next night its post.
+    r.submitComment = async () => {
+      throw new Error('comments are down')
+    }
+    now = NOW + 2 * 86_400_000
+    assert.equal((await fetch(cron, {method: 'POST'})).status, 200)
+    assert.equal(posts.length, 3)
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve()))
   }

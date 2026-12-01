@@ -19,11 +19,16 @@ import {deep, deepLeg, deepStart} from './deep.ts'
 import {
   board,
   claimDailyPost,
+  claimLastPost,
   getSecret,
+  glimpse,
   HttpError,
   leg,
+  nightReport,
   peek,
   relight,
+  rememberPost,
+  soft,
   tonight,
   type Who,
   wearFlair,
@@ -85,7 +90,8 @@ async function route(
       rsp = await peek(who())
       break
     case Endpoint.Tonight:
-      rsp = await tonight(needWho())
+      // Logged-out visitors may look at the valley; walking it needs a login.
+      rsp = await (who() ? tonight(needWho()) : glimpse())
       break
     case Endpoint.Leg:
       rsp = await leg(needWho(), await readJson<LegReq>(reqMsg))
@@ -136,15 +142,50 @@ async function routeMenuNewPost(): Promise<UiResponse> {
   }
 }
 
+const HOW = [
+  '**How to walk.** Drag a path from your lantern toward the flame, then press Walk. A number counts the bogs touching that tile. Step in a bog and a lantern goes out. Every tile you light stays lit for the walkers after you.',
+  'Finished? Press Copy result and reply to this comment with your walk.',
+].join('\n\n')
+
+async function pin(postId: string, text: string): Promise<void> {
+  const comment = await reddit.submitComment({
+    id: postId as `t3_${string}`,
+    text,
+  })
+  await comment.distinguish(true)
+}
+
+/**
+ * Open tonight's post, once per day however often this runs. The comments are
+ * extras: a failure there must not cost the night its post.
+ */
+async function openNight(): Promise<void> {
+  if (!(await claimDailyPost())) return
+  const post = await reddit.submitCustomPost({title: title()})
+  await rememberPost(post.id)
+  const report = await soft('night report', () => nightReport())
+  await soft('welcome comment', () =>
+    pin(post.id, report ? `${HOW}\n\nLast night: ${report}` : HOW),
+  )
+  const lastPost = await soft('last post', () => claimLastPost())
+  if (lastPost && report)
+    await soft('results comment', () =>
+      pin(
+        lastPost,
+        `${report}\n\nNight ${dayOf(Date.now()).night} is open now: a new valley with new bogs.`,
+      ),
+    )
+}
+
 async function routeAppInstall(): Promise<TriggerResponse> {
   await getSecret()
-  if (await claimDailyPost()) await reddit.submitCustomPost({title: title()})
+  await openNight()
   return {}
 }
 
 /** Runs on a cron; safe to retry because the day can only be claimed once. */
 async function routeDailyPost(): Promise<TriggerResponse> {
-  if (await claimDailyPost()) await reddit.submitCustomPost({title: title()})
+  await openNight()
   return {}
 }
 

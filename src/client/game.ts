@@ -50,6 +50,8 @@ const againBtn = $<HTMLButtonElement>('again-btn')
 const leaveBtn = $<HTMLButtonElement>('leave-btn')
 const deepCard = $('deep-card')
 const footer = document.querySelector('footer') as HTMLElement
+const help = $('help')
+const HELP_SEEN = 'wayglow.help'
 const fog = backdrop($<HTMLCanvasElement>('backdrop'), calm)
 
 const STEP_MS = calm ? 40 : 150
@@ -238,8 +240,13 @@ function adopt(next: TonightRsp, bornAt?: (tile: number) => number): void {
   for (const t of flags) if (lit.has(t) || sunk.has(t)) flags.delete(t)
   showFaces(facesEl, next.roster)
   proof = sense(lit, sunk)
-  const out =
-    next.walkers === 1 ? 'You are first out' : `${next.walkers} walkers out`
+  const out = next.guest
+    ? next.walkers === 0
+      ? 'Nobody has set out yet'
+      : `${next.walkers} ${next.walkers === 1 ? 'walker' : 'walkers'} out`
+    : next.walkers === 1
+      ? 'You are first out'
+      : `${next.walkers} walkers out`
   where.textContent =
     mode === 'deep'
       ? `${next.nightName}. Best tonight: ${deepInfo?.best ?? 0}`
@@ -300,7 +307,14 @@ function loadFlags(): void {
 
 /** Mark or unmark a dark tile as a suspected bog. Routes cannot cross a mark. */
 function toggleFlag(tile: number): void {
-  if (!data || tile < 0 || lit.has(tile) || sunk.has(tile) || tile === BEACON)
+  if (
+    !data ||
+    data.guest ||
+    tile < 0 ||
+    lit.has(tile) ||
+    sunk.has(tile) ||
+    tile === BEACON
+  )
     return
   if (flags.has(tile)) flags.delete(tile)
   else flags.add(tile)
@@ -317,7 +331,7 @@ function toggleFlag(tile: number): void {
 }
 
 function canPlan(): boolean {
-  return !busy && data?.me.status === 'walking'
+  return !busy && !data?.guest && data?.me.status === 'walking'
 }
 
 function canStep(tile: number): boolean {
@@ -363,6 +377,14 @@ function plan(tile: number): void {
 }
 
 function refreshControls(): void {
+  if (data?.guest) {
+    for (const b of footer.querySelectorAll('button')) b.hidden = true
+    hint.textContent =
+      data.walkers > 0
+        ? "Log in to Reddit to walk tonight's valley. This is what the walkers have lit so far."
+        : "Log in to Reddit to walk tonight's valley. Nobody has set out yet, so every tile you light will be a first."
+    return
+  }
   const me = data?.me
   const over = me !== undefined && me.status !== 'walking'
   walkBtn.hidden = over
@@ -1160,6 +1182,28 @@ async function showCard(d: TonightRsp): Promise<void> {
   }
 }
 
+function openHelp(): void {
+  $('help-close').textContent =
+    data && !data.guest && data.me.legs === 0 ? 'Start walking' : 'Got it'
+  help.classList.add('show')
+  if (!calm)
+    animate(
+      '#help section',
+      {opacity: [0, 1], transform: ['translateY(14px)', 'translateY(0px)']},
+      {duration: 0.35, ease: EASE},
+    )
+  $('help-close').focus()
+}
+
+function closeHelp(): void {
+  help.classList.remove('show')
+  try {
+    localStorage.setItem(HELP_SEEN, '1')
+  } catch {
+    // The sheet is still one tap away in the header.
+  }
+}
+
 async function refresh(): Promise<void> {
   if (busy || dragging || document.hidden || mode === 'deep') return
   const next = await fetchTonight()
@@ -1234,6 +1278,10 @@ async function init(): Promise<void> {
   // Keyboard: arrows plan, Enter walks, Escape clears, F marks the tile ahead.
   addEventListener('keydown', ev => {
     unlock()
+    if (help.classList.contains('show')) {
+      if (ev.key === 'Escape' || ev.key === 'Enter') closeHelp()
+      return
+    }
     if (
       !data ||
       card.classList.contains('show') ||
@@ -1288,6 +1336,12 @@ async function init(): Promise<void> {
     refreshControls()
   })
   $('card-close').addEventListener('click', () => card.classList.remove('show'))
+  $('help-btn').addEventListener('click', openHelp)
+  $('help-close').addEventListener('click', closeHelp)
+  help.addEventListener('click', ev => {
+    if (ev.target === help) closeHelp()
+  })
+  springy($('help-close'))
   resultBtn.addEventListener('click', () => {
     if (data) void showCard(data)
   })
@@ -1357,11 +1411,29 @@ async function init(): Promise<void> {
     return introAt + (calm ? 0 : 520 + ring * 55)
   })
   walker = {x: xOf(first.me.pos), y: yOf(first.me.pos)}
+  if (first.guest) {
+    refreshControls()
+    setInterval(() => void refresh(), 30_000)
+    return
+  }
   loadFlags()
   refreshControls()
   journey.ready()
+  // A walker's first ever visit opens on the rules, once.
+  let seen = true
+  try {
+    seen = localStorage.getItem(HELP_SEEN) !== null
+  } catch {
+    // No storage: skip the sheet rather than show it on every visit.
+  }
+  const firstVisit = !seen && first.almanac.nights === 0 && first.me.legs === 0
+  if (firstVisit) setTimeout(openHelp, calm ? 0 : 1300)
   // Tonight's twist, said once as the board settles.
-  if (first.me.legs === 0 && !(first.yesterday && first.yesterday.guided > 0))
+  if (
+    !firstVisit &&
+    first.me.legs === 0 &&
+    !(first.yesterday && first.yesterday.guided > 0)
+  )
     setTimeout(
       () => toast(toastEl, `${first.nightName}: ${first.nightBlurb}`, 4600),
       2400,

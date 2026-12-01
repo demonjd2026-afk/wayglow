@@ -4,6 +4,7 @@ import type {
   Almanac,
   BoardRsp,
   FlairRsp,
+  LastNight,
   LegReq,
   LegRsp,
   LiveMsg,
@@ -50,7 +51,7 @@ export class HttpError extends Error {
 export type Who = {id: string; name: string}
 
 /** Reddit-side extras must never break a walk; log and carry on. */
-async function soft<T>(
+export async function soft<T>(
   what: string,
   run: () => Promise<T>,
 ): Promise<T | undefined> {
@@ -100,6 +101,8 @@ const k = {
   stats: (day: string) => `st:${day}`,
   roster: (day: string, exp: number) => `x:${day}:${exp}:who`,
   live: (second: number) => `rt:${second}`,
+  post: (day: string) => `post:${day}`,
+  noted: (day: string) => `rc:${day}`,
 }
 
 let secretCache: string | undefined
@@ -545,7 +548,8 @@ export async function peek(
   now: number = Date.now(),
 ): Promise<PeekRsp> {
   const day = dayOf(now)
-  const [seq, u, streak] = await Promise.all([
+  const [last, seq, u, streak] = await Promise.all([
+    lastNight(who, now),
     redis.get(k.seq(day.key)),
     who
       ? redis.hGetAll(k.user(day.key, who.id))
@@ -573,7 +577,158 @@ export async function peek(
     litPct,
     status: u.name ? meOf(u).status : 'new',
     streak: streak.n,
+    last,
   }
+}
+
+/**
+ * What a logged-out visitor sees: tonight's newest valley as the walkers have
+ * lit it so far. Read-only; nobody is seated and nothing is stored.
+ */
+export async function glimpse(now: number = Date.now()): Promise<TonightRsp> {
+  const day = dayOf(now)
+  const night = nightOf(day.weekday)
+  const walkers = Number((await redis.get(k.seq(day.key))) ?? 0)
+  const exp = Math.max(0, Math.floor((walkers - 1) / EXPEDITION_SIZE))
+  const [valley, litHash, sunkHash, rosterHash] = await Promise.all([
+    valleyOf(day, exp),
+    redis.hGetAll(k.lit(day.key, exp)),
+    redis.hGetAll(k.sunk(day.key, exp)),
+    redis.hGetAll(k.roster(day.key, exp)),
+  ])
+  const tiles = Object.keys(litHash).map(Number)
+  // Before anyone has set out, show the camp clearing every walker starts with.
+  const shown = tiles.length > 0 ? tiles : campLight(valley, new Set())
+  const roster = rosterOf(rosterHash)
+  return {
+    guest: true,
+    day: day.key,
+    night: day.night,
+    nightName: night.name,
+    nightBlurb: night.blurb,
+    lanternsMax: night.lanterns,
+    expedition: exp + 1,
+    glow: Math.round(
+      (100 * shown.length) / (TILES - valley.bogs.filter(Boolean).length),
+    ),
+    almanac: almanacOf({}),
+    lit: shown.map(t => [t, valley.counts[t] ?? 0]),
+    sunk: Object.keys(sunkHash).map(Number),
+    sunkBy: Object.entries(sunkHash).map(([t, uid]) => [
+      Number(t),
+      roster.get(uid)?.name ?? 'a walker',
+    ]),
+    walkers,
+    roster: [...roster.values()]
+      .sort((a, b) => b.order - a.order)
+      .slice(0, 8)
+      .map(w => ({name: w.name, avatar: w.avatar})),
+    me: {
+      pos: CAMP,
+      lanterns: night.lanterns,
+      steps: 0,
+      legs: 0,
+      status: 'walking',
+      firstLight: 0,
+      relights: MAX_RELIGHTS,
+      unranked: false,
+    },
+    streak: 0,
+    streakSaved: false,
+    guided: 0,
+    result: null,
+    stats: null,
+    yesterday: null,
+    channel: '',
+    nextAt: day.nextAt,
+  }
+}
+
+/**
+ * Last night's valley with its bogs uncovered. Safe to show: every night has
+ * its own seed, so a closed valley says nothing about tonight's.
+ */
+export async function lastNight(
+  who: Who | undefined,
+  now: number = Date.now(),
+): Promise<LastNight | null> {
+  const prev = dayOf(now - 86_400_000)
+  const walkers = Number((await redis.get(k.seq(prev.key))) ?? 0)
+  if (walkers === 0) return null
+  const own = who
+    ? await redis.hGet(k.user(prev.key, who.id), 'exp')
+    : undefined
+  const exp = Number(own ?? 0)
+  const [valley, litHash, sunkHash, stats] = await Promise.all([
+    valleyOf(prev, exp),
+    redis.hGetAll(k.lit(prev.key, exp)),
+    redis.hGetAll(k.sunk(prev.key, exp)),
+    redis.hGetAll(k.stats(prev.key)),
+  ])
+  const lit = Object.keys(litHash).map(Number)
+  const bogs = valley.bogs.flatMap((bog, t) => (bog ? [t] : []))
+  let crossed = 0
+  for (const [kept, n] of Object.entries(stats))
+    if (Number(kept) > 0) crossed += Number(n)
+  return {
+    night: prev.night,
+    nightName: nightOf(prev.weekday).name,
+    walkers,
+    crossed,
+    litPct: Math.round((100 * lit.length) / (TILES - bogs.length)),
+    lit,
+    bogs,
+    sunk: Object.keys(sunkHash).map(Number),
+  }
+}
+
+const count = (n: number, one: string, many: string): string =>
+  `${n} ${n === 1 ? one : many}`
+
+/** The closing note for last night's post, or null when nobody walked. */
+export async function nightReport(
+  now: number = Date.now(),
+): Promise<string | null> {
+  const last = await lastNight(undefined, now)
+  if (!last) return null
+  const prev = dayOf(now - 86_400_000)
+  const top = await redis.zRange(k.board(prev.key), 0, 2, {
+    by: 'rank',
+    reverse: true,
+  })
+  const lines = [
+    `**Night ${last.night} is over.** ${count(last.walkers, 'walker', 'walkers')} set out, ${last.crossed} reached the flame, and together they lit ${last.litPct}% of the valley.`,
+  ]
+  // Plain names, not u/ mentions: nobody should be pinged by a results note.
+  if (top.length > 0)
+    lines.push(
+      `Brightest lanterns: ${top.map(r => `${r.member} (${r.score})`).join(', ')}.`,
+    )
+  return lines.join('\n\n')
+}
+
+/** Remember tonight's post so its results can be added when the night closes. */
+export async function rememberPost(
+  postId: string,
+  now: number = Date.now(),
+): Promise<void> {
+  await redis.set(k.post(dayOf(now).key), postId, {
+    expiration: new Date(now + TTL_S * 1000),
+  })
+}
+
+/** Last night's post, the first time it is asked for; later calls get nothing. */
+export async function claimLastPost(
+  now: number = Date.now(),
+): Promise<string | undefined> {
+  const prev = dayOf(now - 86_400_000).key
+  const postId = await redis.get(k.post(prev))
+  if (!postId) return undefined
+  const won = await redis.set(k.noted(prev), '1', {
+    nx: true,
+    expiration: new Date(now + TTL_S * 1000),
+  })
+  return won ? postId : undefined
 }
 
 /**

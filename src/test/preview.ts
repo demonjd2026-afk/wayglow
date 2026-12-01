@@ -28,13 +28,17 @@ createServer((req, rsp) => {
     url.pathname.startsWith('/api/') ||
     url.pathname.startsWith('/internal/')
   ) {
+    // game.html?as=name walks as that user; ?as=guest is a logged-out visitor.
+    const page = new URL(req.headers.referer ?? 'http://localhost')
     const user =
-      url.searchParams.get('as') ?? req.headers['x-user']?.toString() ?? 'you'
-    const ctx = {
-      postId: 't3_local',
-      userId: `t2_${user}`,
-      username: user,
-    } as unknown as Context
+      url.searchParams.get('as') ?? page.searchParams.get('as') ?? 'you'
+    const ctx = (user === 'guest'
+      ? {postId: 't3_local'}
+      : {
+          postId: 't3_local',
+          userId: `t2_${user}`,
+          username: user,
+        }) as unknown as Context
     void runWithContext(ctx, () => onReq(req, rsp))
     return
   }

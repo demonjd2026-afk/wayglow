@@ -467,7 +467,115 @@
     #card [hidden] {
       display: none;
     }
+    .tools {
+      display: flex;
+      gap: 6px;
+      margin-left: auto;
+    }
+    .tools .chip {
+      white-space: nowrap;
+    }
+    #help-btn {
+      min-width: 30px;
+      font-weight: 700;
+    }
+    #help {
+      position: fixed;
+      inset: 0;
+      z-index: 6;
+      display: none;
+      place-items: center;
+      padding: 8px;
+      background: rgba(5, 8, 20, 0.6);
+    }
+    #help.show {
+      display: grid;
+    }
+    #help section {
+      width: min(350px, 100%);
+      padding: 18px 16px 14px;
+      border-radius: 22px;
+      display: grid;
+      gap: 10px;
+    }
+    #help h2 {
+      margin: 0;
+      font: 560 22px / 1.1 var(--display);
+    }
+    #help ul {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      display: grid;
+      gap: 8px;
+    }
+    #help li {
+      display: grid;
+      grid-template-columns: 30px 1fr;
+      gap: 12px;
+      align-items: center;
+      font-size: 13.5px;
+      line-height: 1.35;
+      color: #e6dfcf;
+    }
+    #help p {
+      margin: 0;
+      font-size: 12.5px;
+      color: var(--mist);
+    }
+    #help-close {
+      padding: 11px 18px;
+    }
+    /* Each key is the tile it describes, drawn as the board draws it. */
+    .k {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      display: grid;
+      place-items: center;
+      font: 700 15px var(--ui);
+      font-style: normal;
+      background: #131a3d;
+      box-shadow: inset 0 0 0 1px #2a3468;
+    }
+    .k.lit,
+    .k.glow,
+    .k.ring {
+      background: linear-gradient(180deg, #7a5a24, #3a2910);
+      box-shadow: inset 0 0 0 1px rgba(255, 200, 110, 0.55);
+      color: #ffcf7a;
+    }
+    .k.glow {
+      box-shadow:
+        inset 0 0 0 1px rgba(255, 200, 110, 0.7),
+        0 0 14px rgba(255, 181, 71, 0.75);
+    }
+    .k.ring::after {
+      content: '';
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      border: 2.5px solid var(--wick);
+      box-shadow: 0 0 10px var(--ember);
+    }
+    .k.bog {
+      background: radial-gradient(circle, #1c6f66 0 30%, #0d2f38 75%);
+      box-shadow: inset 0 0 0 1px var(--bog);
+    }
+    .k.mark::after {
+      content: '';
+      width: 10px;
+      height: 10px;
+      transform: rotate(45deg);
+      border: 2px solid var(--bog);
+    }
     @media (max-height: 520px) {
+      #help p {
+        display: none;
+      }
+      #help li {
+        font-size: 12.5px;
+      }
       #card-stats,
       #card-board {
         display: none;
@@ -479,9 +587,20 @@
     <canvas id="backdrop" aria-hidden="true"></canvas>
     <header>
       <span class="wordmark">Wayglow</span>
-      <button id="sound-btn" class="chip" type="button" aria-pressed="true">
-        Sound on
-      </button>
+      <span class="tools">
+        <button
+          id="help-btn"
+          class="chip"
+          type="button"
+          aria-label="How to play"
+          title="How to play"
+        >
+          ?
+        </button>
+        <button id="sound-btn" class="chip" type="button" aria-pressed="true">
+          Sound on
+        </button>
+      </span>
       <span id="lanterns" role="img" aria-label="3 lanterns left"
         ><i></i><i></i><i></i></span
       >
@@ -545,6 +664,53 @@
           <button id="deep-again" class="btn" type="button">Go again</button>
           <button id="deep-back" class="btn quiet" type="button">
             Back to tonight's valley
+          </button>
+        </section>
+      </div>
+      <div
+        id="help"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="help-title"
+      >
+        <section class="glass beam">
+          <h2 id="help-title">How to walk the valley</h2>
+          <ul>
+            <li>
+              <i class="k ring"></i>
+              <span
+                >Drag a path from your lantern toward the flame, then press
+                Walk.</span
+              >
+            </li>
+            <li>
+              <i class="k lit">2</i>
+              <span
+                >A number counts the bogs touching that tile, corners
+                included.</span
+              >
+            </li>
+            <li>
+              <i class="k bog"></i>
+              <span
+                >Step in a bog and a lantern goes out. Lose them all and the
+                walk ends.</span
+              >
+            </li>
+            <li>
+              <i class="k glow"></i>
+              <span
+                >Every tile you light stays lit for the walkers after you.</span
+              >
+            </li>
+            <li>
+              <i class="k mark"></i>
+              <span>Press and hold a dark tile to mark a bog you suspect.</span>
+            </li>
+          </ul>
+          <p>One valley a night. Cross it and The Deep opens below.</p>
+          <button id="help-close" class="btn" type="button">
+            Start walking
           </button>
         </section>
       </div>

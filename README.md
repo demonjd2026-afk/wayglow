@@ -22,6 +22,7 @@ One ranked walk per night. A new valley opens at 00:00 UTC.
 Other controls:
 
 - **Mark a bog you suspect.** Press and hold a dark tile, or right-click it. Routes will not cross a mark. Marks are private.
+- **How to play sheet.** Opens once on your first visit and stays behind the question mark in the header.
 - **Keyboard.** Arrow keys plan, Shift with an arrow marks, Enter walks, Escape clears.
 - **Sound.** Synthesised in the browser; the button in the header turns it off.
 
@@ -63,6 +64,9 @@ Every walker gets the same valleys at each depth, so runs can be compared, but i
 - **Ranks.** Tiles you light first add up across nights: Spark, Candle, Lantern, Beacon, Lighthouse.
 - **Copy my crossing.** The result card copies a short, spoiler-safe summary with an emoji map of your valley, ready to paste in the comments.
 - **How the night went.** The result card shows how many of tonight's walkers kept three, two, one or no lanterns.
+- **Last night, uncovered.** Once a night closes, the feed card shows that valley whole: what the walkers lit and where the bogs were all along. Each night has its own seed, so this gives nothing away about tonight.
+- **A pinned comment each night.** The app pins the rules to each new post and invites walkers to reply with their copied result. When the night closes it pins the results to that post: how many set out, how many reached the flame, how much was lit and the three best scores. Names are written plainly, so nobody is pinged.
+- **Look before you log in.** A logged-out visitor sees tonight's valley as the walkers have lit it so far. Walking it needs a Reddit login; nothing is stored for a visitor.
 - **Streaks.** Walk on consecutive nights to build one. A streak of three or more survives one missed night, once a week. From two nights on you can choose to wear it as subreddit flair; nothing is set without your tap.
 
 ## How it is built

@@ -35,6 +35,8 @@ export type Almanac = {
 
 /** Everything a walker may know about tonight. Never includes dark tiles. */
 export type TonightRsp = {
+  /** True for a logged-out visitor: the valley can be seen but not walked. */
+  guest?: boolean
   day: string
   night: number
   /** Tonight's character, such as Thick fog. */
@@ -120,6 +122,23 @@ export type PeekRsp = {
   litPct: number
   status: WalkStatus | 'new'
   streak: number
+  last: LastNight | null
+}
+
+/**
+ * Last night's valley, shown whole now that it is over: the bogs are no
+ * longer a secret once the night has closed.
+ */
+export type LastNight = {
+  night: number
+  nightName: string
+  walkers: number
+  /** Walkers who reached the flame. */
+  crossed: number
+  litPct: number
+  lit: number[]
+  bogs: number[]
+  sunk: number[]
 }
 
 export type BoardRsp = {top: {name: string; score: number}[]}

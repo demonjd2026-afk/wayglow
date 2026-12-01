@@ -38,6 +38,42 @@
       width: min(250px, 64vw);
       aspect-ratio: 7 / 3;
     }
+    #last {
+      margin: 0;
+      display: grid;
+      grid-template-columns: auto minmax(0, 15ch);
+      gap: 14px;
+      align-items: center;
+      text-align: left;
+    }
+    #last[hidden] {
+      display: none;
+    }
+    #last-map {
+      width: 91px;
+      height: 130px;
+    }
+    #last-note {
+      font-size: 13px;
+      line-height: 1.4;
+      color: var(--mist);
+    }
+    #last-note b {
+      display: block;
+      color: var(--wick);
+      font: 560 15px / 1.25 var(--display);
+      margin-bottom: 3px;
+    }
+    #last-note i {
+      font-style: normal;
+      color: var(--bog);
+    }
+    main.recap {
+      gap: 9px;
+    }
+    main.recap h1 {
+      font-size: clamp(38px, 12vw, 52px);
+    }
     p {
       margin: 0;
       font-size: 16px;
@@ -61,6 +97,10 @@
     <canvas id="backdrop" aria-hidden="true"></canvas>
     <main>
       <canvas id="mini" aria-hidden="true"></canvas>
+      <figure id="last" hidden>
+        <canvas id="last-map" role="img"></canvas>
+        <figcaption id="last-note"></figcaption>
+      </figure>
       <h1 class="wordmark" aria-label="Wayglow"></h1>
       <p>
         One dark valley. Three lanterns. Every step you take stays lit for the

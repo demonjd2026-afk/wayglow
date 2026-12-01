@@ -1,6 +1,8 @@
 import {requestExpandedMode} from '@devvit/web/client'
 import {stagger} from 'motion'
 import {animate} from 'motion/mini'
+import type {LastNight} from '../shared/api.ts'
+import {BEACON, CAMP, H, W} from '../shared/engine.ts'
 import {backdrop} from './backdrop.ts'
 import {failed, fetchPeek} from './fetch.ts'
 import {calm, clamp01, EASE, springy} from './fx.ts'
@@ -107,10 +109,87 @@ function mini(): void {
   requestAnimationFrame(frame)
 }
 
+/**
+ * Last night's valley with the bogs uncovered, in place of the strip: proof
+ * that the valley is new every night and that people walked it.
+ */
+function recap(last: LastNight): void {
+  const canvas = $<HTMLCanvasElement>('last-map')
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return
+  $('mini').hidden = true
+  $('last').hidden = false
+  document.querySelector('main')?.classList.add('recap')
+  const crossed =
+    last.crossed === 0
+      ? 'nobody reached the flame'
+      : `${last.crossed} reached the flame`
+  const note = $('last-note')
+  const head = document.createElement('b')
+  head.textContent = `Last night, uncovered`
+  const bogs = document.createElement('i')
+  bogs.textContent = 'Teal marks the bogs.'
+  note.replaceChildren(
+    head,
+    `${last.walkers} ${last.walkers === 1 ? 'walker' : 'walkers'}, ${crossed}, ${last.litPct}% lit. `,
+    bogs,
+  )
+  canvas.setAttribute(
+    'aria-label',
+    `Map of night ${last.night}: ${last.litPct}% lit, ${last.bogs.length} bogs`,
+  )
+  const lit = new Set(last.lit)
+  const bog = new Set(last.bogs)
+  const sunk = new Set(last.sunk)
+  const dpr = Math.min(devicePixelRatio || 1, 3)
+  const w = canvas.clientWidth
+  const s = w / W
+  canvas.width = Math.round(w * dpr)
+  canvas.height = Math.round(s * H * dpr)
+  const started = performance.now()
+  const frame = (now: number): void => {
+    // Rows turn over from the camp upward, the way the walk went.
+    const t = calm ? 99 : (now - started - 700) / 90
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    ctx.clearRect(0, 0, w, s * H)
+    for (let i = 0; i < W * H; i++) {
+      const x = (i % W) * s
+      const y = Math.floor(i / W) * s
+      const shown = clamp01(t - (H - 1 - Math.floor(i / W)))
+      ctx.beginPath()
+      ctx.roundRect(x + 1, y + 1, s - 2, s - 2, s * 0.22)
+      ctx.fillStyle = '#131a3d'
+      ctx.fill()
+      if (shown <= 0) continue
+      ctx.globalAlpha = shown
+      if (bog.has(i)) {
+        ctx.fillStyle = sunk.has(i) ? '#36c9b4' : '#17665f'
+        ctx.fill()
+      } else if (lit.has(i)) {
+        const g = ctx.createLinearGradient(0, y, 0, y + s)
+        g.addColorStop(0, '#8a6628')
+        g.addColorStop(1, '#3f2c11')
+        ctx.fillStyle = g
+        ctx.fill()
+      }
+      if (i === BEACON || i === CAMP) {
+        ctx.fillStyle = i === BEACON ? '#ffb547' : '#fff1cf'
+        ctx.beginPath()
+        ctx.arc(x + s / 2, y + s / 2, s * 0.2, 0, Math.PI * 2)
+        ctx.fill()
+      }
+      ctx.globalAlpha = 1
+    }
+    if (t < H + 1) requestAnimationFrame(frame)
+  }
+  requestAnimationFrame(frame)
+}
+
 async function init(): Promise<void> {
   mini()
   const peek = await fetchPeek()
   if (failed(peek)) return
+  if (peek.last) recap(peek.last)
   const out =
     peek.walkersToday === 0
       ? 'nobody has set out yet'
