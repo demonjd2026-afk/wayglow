@@ -126,6 +126,8 @@ export async function getSecret(): Promise<string> {
 /** For tests. */
 export function forgetSecret(): void {
   secretCache = undefined
+  glimpsed = undefined
+  closed.clear()
   valleys.clear()
 }
 
@@ -363,7 +365,12 @@ async function view(
     streakSaved: streak.saved,
     guided: Number(guided ?? 0),
     result: frozen(u) ?? (over ? live : null),
-    stats: stats ? [0, 1, 2, 3].map(i => Number(stats[i] ?? 0)) : null,
+    // One column per lantern count, so a four-lantern night shows all five.
+    stats: stats
+      ? Array.from({length: nightOf(day.weekday).lanterns + 1}, (_, i) =>
+          Number(stats[i] ?? 0),
+        )
+      : null,
     yesterday: null,
     channel: channelOf(day, exp),
     nextAt: day.nextAt,
@@ -586,6 +593,18 @@ export async function peek(
  * lit it so far. Read-only; nobody is seated and nothing is stored.
  */
 export async function glimpse(now: number = Date.now()): Promise<TonightRsp> {
+  // Visitors have no account to rate limit, so their view is shared and brief.
+  if (glimpsed && now >= glimpsed.at && now - glimpsed.at < GLIMPSE_MS)
+    return glimpsed.rsp
+  const rsp = await glimpseNow(now)
+  glimpsed = {at: now, rsp}
+  return rsp
+}
+
+const GLIMPSE_MS = 4000
+let glimpsed: {at: number; rsp: TonightRsp} | undefined
+
+async function glimpseNow(now: number): Promise<TonightRsp> {
   const day = dayOf(now)
   const night = nightOf(day.weekday)
   const walkers = Number((await redis.get(k.seq(day.key))) ?? 0)
@@ -653,12 +672,28 @@ export async function lastNight(
   now: number = Date.now(),
 ): Promise<LastNight | null> {
   const prev = dayOf(now - 86_400_000)
-  const walkers = Number((await redis.get(k.seq(prev.key))) ?? 0)
-  if (walkers === 0) return null
   const own = who
     ? await redis.hGet(k.user(prev.key, who.id), 'exp')
     : undefined
   const exp = Number(own ?? 0)
+  // A closed night never changes, so each valley is read once per instance.
+  const id = `${prev.key}:${exp}`
+  if (closed.has(id)) return closed.get(id) ?? null
+  const last = await lastNightOf(prev, exp)
+  // A step sent just before midnight may still be landing; let it settle.
+  const settled = now - (dayOf(now).nextAt - 86_400_000) > 60_000
+  if (settled) {
+    if (closed.size > 100) closed.clear()
+    closed.set(id, last)
+  }
+  return last
+}
+
+const closed = new Map<string, LastNight | null>()
+
+async function lastNightOf(prev: Day, exp: number): Promise<LastNight | null> {
+  const walkers = Number((await redis.get(k.seq(prev.key))) ?? 0)
+  if (walkers === 0) return null
   const [valley, litHash, sunkHash, stats] = await Promise.all([
     valleyOf(prev, exp),
     redis.hGetAll(k.lit(prev.key, exp)),
@@ -702,7 +737,7 @@ export async function nightReport(
   // Plain names, not u/ mentions: nobody should be pinged by a results note.
   if (top.length > 0)
     lines.push(
-      `Brightest lanterns: ${top.map(r => `${r.member} (${r.score})`).join(', ')}.`,
+      `Brightest lanterns: ${top.map(r => `${r.member.replaceAll('_', '\\_')} (${r.score})`).join(', ')}.`,
     )
   return lines.join('\n\n')
 }

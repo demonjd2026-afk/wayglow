@@ -37,9 +37,12 @@ beforeEach(() => {
 })
 
 /** Rebuild the hidden valley the way the server does, to steer test walkers. */
-async function hidden(exp = 0): Promise<ReturnType<typeof generate>> {
+async function hidden(
+  exp = 0,
+  at: number = NOW,
+): Promise<ReturnType<typeof generate>> {
   const {createHmac} = await import('node:crypto')
-  const day = dayOf(NOW)
+  const day = dayOf(at)
   const secret = strings.get('secret') as string
   const seed = createHmac('sha256', secret)
     .update(`valley:${day.key}:${exp}`)
@@ -356,12 +359,15 @@ test('each night has a name, and a crossing builds the almanac', async () => {
 })
 
 /** The hidden valley at a depth of The Deep, rebuilt the way the server does. */
-async function deepHidden(depth: number): Promise<ReturnType<typeof generate>> {
+async function deepHidden(
+  depth: number,
+  run = 1,
+): Promise<ReturnType<typeof generate>> {
   const {createHmac} = await import('node:crypto')
   const {deepDensity} = await import('../shared/engine.ts')
   const day = dayOf(NOW)
   const seed = createHmac('sha256', strings.get('secret') as string)
-    .update(`deep:${day.key}:${depth}`)
+    .update(`deep:${day.key}:${ana.id}:${run}:${depth}`)
     .digest()
     .readUInt32LE(0)
   return generate(seed, day.weekday, deepDensity(depth))
@@ -420,6 +426,10 @@ test('a deep run ends when the lanterns do, and a new run starts clean', async (
     false,
   )
   const again = await deepStart(ana, NOW)
+  // A new run is a new valley: nothing learned in the last one carries over.
+  const fresh = await deepHidden(1, 2)
+  assert.notDeepEqual(fresh.bogs, v.bogs)
+  for (const [tile] of again.lit) assert.equal(fresh.bogs[tile], false)
   assert.deepEqual(
     [again.deep.depth, again.me.lanterns, again.sunk.length],
     [1, 3, 0],
@@ -437,7 +447,9 @@ test('a guest sees the lit valley, never a bog, and takes no seat', async () => 
   assert.equal(empty.walkers, 0)
   assert.ok(empty.lit.some(([t]) => t === CAMP))
   await tonight(ana, NOW)
-  const seen = await glimpse(NOW)
+  // The visitor's view is shared for a few seconds, then read again.
+  assert.equal((await glimpse(NOW + 1000)).walkers, 0)
+  const seen = await glimpse(NOW + 5000)
   const v = await hidden()
   assert.equal(seen.walkers, 1)
   assert.ok(seen.lit.length >= empty.lit.length)
@@ -463,7 +475,7 @@ test('last night is uncovered only after it closes', async () => {
 })
 
 test("the night report names the top walkers and last night's post is claimed once", async () => {
-  assert.equal(await nightReport(NOW + 86_400_000), null)
+  assert.equal(await nightReport(NOW), null)
   await tonight(ana, NOW)
   await leg(ana, {leg: 1, path: safeRoute((await hidden()).bogs)}, NOW)
   await rememberPost('t3_night', NOW)
@@ -562,4 +574,16 @@ test('the nightly job posts once, pins the rules and closes last night with its 
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve()))
   }
+})
+
+test('a four-lantern night counts walkers who kept all four', async () => {
+  const saturday = NOW + 86_400_000
+  const first = await tonight(ana, saturday)
+  assert.equal(first.lanternsMax, 4)
+  const done = await leg(
+    ana,
+    {leg: 1, path: safeRoute((await hidden(0, saturday)).bogs)},
+    saturday,
+  )
+  assert.deepEqual(done.stats, [0, 0, 0, 0, 1])
 })

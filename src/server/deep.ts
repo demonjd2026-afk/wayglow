@@ -26,11 +26,18 @@ type Level = {valley: Valley; open: number[]}
 const levels = new Map<string, Level>()
 
 /**
- * Valley `depth` of the night. The same for every walker, so depths can be
- * compared, but each walker lights their own copy.
+ * Valley `depth` of one walker's run. Every run has its own valleys, so going
+ * again cannot be won from memory and a route cannot be passed to a friend.
+ * The bog density at each depth is the same for everyone, which keeps depths
+ * comparable.
  */
-async function levelOf(day: Day, depth: number): Promise<Level> {
-  const id = `${day.key}:${depth}`
+async function levelOf(
+  day: Day,
+  uid: string,
+  run: number,
+  depth: number,
+): Promise<Level> {
+  const id = `${day.key}:${uid}:${run}:${depth}`
   let level = levels.get(id)
   if (!level) {
     const secret = await getSecret()
@@ -68,7 +75,7 @@ async function view(
   st: Record<string, string>,
 ): Promise<DeepRsp> {
   const depth = Number(st.depth ?? 1)
-  const {valley} = await levelOf(day, depth)
+  const {valley} = await levelOf(day, who.id, Number(st.run ?? 1), depth)
   const [life, best, top] = await Promise.all([
     redis.hGetAll(internals.lifeKey(who.id)),
     redis.zScore(boardKey(day.key), who.name),
@@ -142,9 +149,11 @@ export async function deepStart(
   const day = dayOf(now)
   const night = await redis.hGetAll(internals.userKey(day.key, who.id))
   if (!night.res) throw new HttpError(409, "finish tonight's valley first")
-  const {open} = await levelOf(day, 1)
   const key = stateKey(day.key, who.id)
+  const run = Number((await redis.hGet(key, 'run')) ?? 0) + 1
+  const {open} = await levelOf(day, who.id, run, 1)
   const st = {
+    run: `${run}`,
     depth: '1',
     lan: `${nightOf(day.weekday).lanterns}`,
     pos: `${CAMP}`,
@@ -191,7 +200,8 @@ export async function deepLeg(
     if (bad) throw new HttpError(400, bad)
 
     const depth = Number(st.depth)
-    const {valley} = await levelOf(day, depth)
+    const run = Number(st.run ?? 1)
+    const {valley} = await levelOf(day, who.id, run, depth)
     const out = simulate(valley, pos, req.path)
     const lit = new Set(list(st.lit))
     for (const t of out.walk) reveal(valley, lit, t)
@@ -218,7 +228,7 @@ export async function deepLeg(
       }
       spare = depth % DEEP_SPARE_EVERY === 0
       if (spare) lanterns++
-      const below = await levelOf(day, depth + 1)
+      const below = await levelOf(day, who.id, run, depth + 1)
       next = {
         ...next,
         depth: `${depth + 1}`,

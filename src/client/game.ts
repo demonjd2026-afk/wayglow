@@ -1138,10 +1138,11 @@ async function showCard(d: TonightRsp): Promise<void> {
   $('card-guided').hidden = d.guided === 0
   const bars = $('card-stats')
   bars.replaceChildren()
-  const tally = d.stats ?? [0, 0, 0, 0]
+  const tally = d.stats ?? Array.from({length: d.lanternsMax + 1}, () => 0)
   const most = Math.max(1, ...tally)
   const mine = r.lanterns / 100
-  for (const [i, label] of ['Lost', '1 left', '2 left', '3 left'].entries()) {
+  for (const i of tally.keys()) {
+    const label = i === 0 ? 'Lost' : `${i} left`
     const col = document.createElement('div')
     const bar = document.createElement('i')
     const cap = document.createElement('span')
@@ -1207,6 +1208,11 @@ async function refresh(): Promise<void> {
   if (busy || dragging || document.hidden || mode === 'deep') return
   const next = await fetchTonight()
   if (busy || failed(next)) return
+  // Midnight passed with the game open: start the new night cleanly.
+  if (data && next.day !== data.day) {
+    location.reload()
+    return
+  }
   adopt(next)
   path = path.filter(t => !sunk.has(t))
   refreshControls()

@@ -30,7 +30,7 @@ Other controls:
 
 When your nightly walk is over, **Go deeper** opens an endless descent. Each valley you cross drops you into the next, with more bogs every time. Your lanterns carry over, and every third valley crossed earns a spare. The run ends when the last lantern sinks, and you can go again as often as you like; only your deepest run of the night counts on the Deep board.
 
-Every walker gets the same valleys at each depth, so runs can be compared, but in The Deep nobody lights the way for you.
+Every run gets valleys of its own, so going again cannot be won from memory and a route cannot be handed to a friend. The number of bogs at each depth is the same for everyone, which keeps depths comparable. In The Deep nobody lights the way for you.
 
 ### Seven kinds of night
 
